@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Taro, { useLoad, useDidShow, useDidHide, useShareAppMessage, useShareTimeline } from '@tarojs/taro';
-import { View, Text } from '@tarojs/components';
+import { View, Text, Button } from '@tarojs/components';
 import BeatRing from '../../components/BeatRing';
 import DirectionArrow from '../../components/DirectionArrow';
 import { TrainingEngine, TrainingState, SignalEvent } from '../../engines/trainingEngine';
@@ -15,22 +15,42 @@ import {
 import './index.scss';
 
 function formatTime(totalSeconds: number): string {
-  const mins = Math.floor(totalSeconds / 60);
-  const secs = totalSeconds % 60;
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-function getDisplaySeconds(state: TrainingState, config: TrainingConfig): number {
+function getDisplaySeconds(state: TrainingState, config: TrainingConfig, phase: TrainingPhase): number {
   if (config.mode === TrainingMode.timed) {
     return Math.max(0, state.totalSeconds - state.elapsedSeconds);
   }
   if (config.mode === TrainingMode.interval) {
-    if (state.phase === TrainingPhase.rest) {
-      return config.intervalRestSeconds - state.elapsedSeconds;
+    if (phase === TrainingPhase.rest) {
+      return Math.max(0, config.intervalRestSeconds - state.elapsedSeconds);
     }
-    return config.intervalWorkSeconds - state.elapsedSeconds;
+    if (phase === TrainingPhase.running) {
+      return Math.max(0, config.intervalWorkSeconds - state.elapsedSeconds);
+    }
   }
   return state.elapsedSeconds;
+}
+
+function getTimerUnit(config: TrainingConfig, phase: TrainingPhase): string {
+  if (config.mode === TrainingMode.timed) return '剩余时间';
+  if (config.mode === TrainingMode.interval) {
+    if (phase === TrainingPhase.rest) return '休息倒计时';
+    if (phase === TrainingPhase.running) return '本轮剩余';
+  }
+  return '已训练';
+}
+
+function safeVibrate(type: 'heavy' | 'medium' | 'light'): void {
+  try {
+    Taro.vibrateShort({ type });
+  } catch {
+    /* not supported on this device */
+  }
 }
 
 export default function TrainingPage() {
@@ -41,6 +61,12 @@ export default function TrainingPage() {
   const [isCountdown, setIsCountdown] = useState(false);
   const engineRef = useRef<TrainingEngine | null>(null);
   const cfgRef = useRef<TrainingConfig>(DEFAULT_CONFIG);
+  // True only when training was paused automatically because the page went to background
+  const pausedByHideRef = useRef(false);
+  // Remembers whether we paused during work or rest so the countdown stays correct while paused
+  const lastActivePhaseRef = useRef<TrainingPhase>(TrainingPhase.running);
+  const signalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useLoad((options) => {
     const raw = options?.config;
@@ -58,23 +84,35 @@ export default function TrainingPage() {
     engineRef.current = engine;
 
     engine.on({
-      state: (s) => setState({ ...s }),
-      signal: (e) => setSignalEvent({ ...e }),
+      state: (s) => {
+        if (s.phase === TrainingPhase.running || s.phase === TrainingPhase.rest) {
+          lastActivePhaseRef.current = s.phase;
+        }
+        setState({ ...s });
+      },
+      signal: (e) => {
+        if (signalTimerRef.current) clearTimeout(signalTimerRef.current);
+        setSignalEvent({ ...e });
+        signalTimerRef.current = setTimeout(() => setSignalEvent(null), 1200);
+      },
       beat: (e) => {
         setBeatEvent({ ...e });
         if (!e.isCountIn) {
           audioManager.playTick(cfgRef.current.regularVolume);
+          // Vibrate only on the first beat of each bar to save battery and avoid buzzing every beat
+          if (e.isFirstBeat) safeVibrate('light');
         }
-        try { Taro.vibrateShort({ type: 'light' }); } catch { /* ok */ }
       },
       tick: () => {},
       countdown: () => {
+        if (countdownTimerRef.current) clearTimeout(countdownTimerRef.current);
         setIsCountdown(true);
         audioManager.playCountdownWarning(cfgRef.current.signalVolume);
+        countdownTimerRef.current = setTimeout(() => setIsCountdown(false), 2000);
       },
       endBell: () => {
-        audioManager.playEndBell(cfgRef.current.signalVolume);
-        try { Taro.vibrateShort({ type: 'heavy' }); } catch { /* ok */ }
+        audioManager.playEndBell(cfgRef.current.regularVolume);
+        safeVibrate('heavy');
       },
     });
 
@@ -83,20 +121,45 @@ export default function TrainingPage() {
 
   useDidShow(() => {
     const engine = engineRef.current;
-    if (engine && engine.isPaused) {
+    // Only auto-resume when WE paused the session because the user switched apps.
+    // Never resume a session the user paused manually.
+    if (engine && engine.isPaused && pausedByHideRef.current) {
+      pausedByHideRef.current = false;
       engine.resume();
     }
   });
 
   useDidHide(() => {
     const engine = engineRef.current;
-    if (engine && !engine.isPaused && engine.currentPhase !== TrainingPhase.idle && engine.currentPhase !== TrainingPhase.finished) {
+    const active =
+      engine &&
+      (engine.currentPhase === TrainingPhase.running || engine.currentPhase === TrainingPhase.rest);
+    if (engine && active) {
+      pausedByHideRef.current = true;
       engine.pause();
     }
   });
 
+  // Guard against accidental back / swipe exit while a session is in progress
+  const phase = state?.phase;
+  const isActive = !!phase && phase !== TrainingPhase.finished && phase !== TrainingPhase.idle;
+  useEffect(() => {
+    const api = Taro as any;
+    if (isActive && typeof api.enableAlertBeforeUnload === 'function') {
+      api.enableAlertBeforeUnload({ message: '训练进行中，确定要退出吗？' });
+    } else if (!isActive && typeof api.disableAlertBeforeUnload === 'function') {
+      api.disableAlertBeforeUnload();
+    }
+  }, [isActive]);
+
   useEffect(() => {
     return () => {
+      const api = Taro as any;
+      if (typeof api.disableAlertBeforeUnload === 'function') {
+        api.disableAlertBeforeUnload();
+      }
+      if (signalTimerRef.current) clearTimeout(signalTimerRef.current);
+      if (countdownTimerRef.current) clearTimeout(countdownTimerRef.current);
       engineRef.current?.dispose();
       audioManager.destroy();
       // 离开页面时恢复系统自动熄屏
@@ -106,23 +169,32 @@ export default function TrainingPage() {
 
   // 屏幕常亮：训练进行中保持亮屏，暂停/完成时恢复自动熄屏
   useEffect(() => {
-    const phase = state?.phase;
     const active =
       phase === TrainingPhase.countIn ||
       phase === TrainingPhase.running ||
       phase === TrainingPhase.rest;
     Taro.setKeepScreenOn({ keepScreenOn: !!active }).catch(() => { /* ok */ });
-  }, [state?.phase]);
+  }, [phase]);
 
   // 转发给好友
-  useShareAppMessage(() => ({
-    title: '我在用敏捷训练计时器练变向反应，一起来！',
-    path: '/pages/index/index',
-  }));
+  useShareAppMessage(() => {
+    if (state?.phase === TrainingPhase.finished) {
+      return {
+        title: `我刚完成 ${formatTime(state.totalElapsedSeconds)} 敏捷训练，变向 ${state.signalCount} 次，平均 ${state.avgBpm} BPM！`,
+        path: '/pages/index/index',
+      };
+    }
+    return {
+      title: '敏捷训练计时器 — 变向反应训练神器',
+      path: '/pages/index/index',
+    };
+  });
 
   // 分享到朋友圈（仅安卓微信显示）
   useShareTimeline(() => ({
-    title: '敏捷训练计时器 — 变向反应训练神器',
+    title: state?.phase === TrainingPhase.finished
+      ? `敏捷训练 ${formatTime(state.totalElapsedSeconds)}，变向 ${state.signalCount} 次！`
+      : '敏捷训练计时器 — 变向反应训练神器',
   }));
 
   // Play count-in audio
@@ -144,6 +216,7 @@ export default function TrainingPage() {
   const handlePauseResume = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
+    pausedByHideRef.current = false;
     if (engine.isPaused) {
       engine.resume();
     } else {
@@ -151,16 +224,59 @@ export default function TrainingPage() {
     }
   }, []);
 
-  const handleStop = useCallback(() => {
-    engineRef.current?.stop();
-    Taro.navigateBack();
+  const disableExitAlert = useCallback(() => {
+    const api = Taro as any;
+    if (typeof api.disableAlertBeforeUnload === 'function') {
+      api.disableAlertBeforeUnload();
+    }
   }, []);
+
+  const confirmExit = useCallback((afterExit: () => void) => {
+    const engine = engineRef.current;
+    if (!engine || engine.currentPhase === TrainingPhase.finished) {
+      afterExit();
+      return;
+    }
+    Taro.showModal({
+      title: '结束训练？',
+      content: '当前训练进度不会保存，确定要结束吗？',
+      confirmText: '结束',
+      confirmColor: '#E91E63',
+      cancelText: '继续训练',
+      success: (res) => {
+        if (res.confirm) {
+          disableExitAlert();
+          engine.stop();
+          afterExit();
+        }
+      },
+    });
+  }, [disableExitAlert]);
+
+  const handleStop = useCallback(() => {
+    confirmExit(() => Taro.navigateBack());
+  }, [confirmExit]);
+
+  const handleRestart = useCallback(() => {
+    disableExitAlert();
+    engineRef.current?.stop();
+    const encoded = encodeURIComponent(JSON.stringify(cfgRef.current));
+    Taro.redirectTo({ url: `/pages/training/index?config=${encoded}` });
+  }, [disableExitAlert]);
+
+  const handleBackHome = useCallback(() => {
+    disableExitAlert();
+    Taro.navigateBack();
+  }, [disableExitAlert]);
 
   const getPhaseLabel = (): string => {
     if (!state) return '';
     switch (state.phase) {
       case TrainingPhase.countIn: return '准备';
-      case TrainingPhase.running: return config.mode === TrainingMode.interval ? `训练 ${state.roundNumber}/${state.totalRounds}` : '训练中';
+      case TrainingPhase.running:
+        return config.mode === TrainingMode.interval
+          ? `训练 ${state.roundNumber}/${state.totalRounds}`
+          : '训练中';
       case TrainingPhase.rest: return `休息 ${state.roundNumber}/${state.totalRounds}`;
       case TrainingPhase.paused: return '已暂停';
       case TrainingPhase.finished: return '完成';
@@ -176,60 +292,115 @@ export default function TrainingPage() {
     );
   }
 
-  const displaySeconds = getDisplaySeconds(state, config);
+  const timerPhase = state.phase === TrainingPhase.paused ? lastActivePhaseRef.current : state.phase;
+  const displaySeconds = getDisplaySeconds(state, config, timerPhase);
   const phaseLabel = getPhaseLabel();
   const isFinished = state.phase === TrainingPhase.finished;
   const isPaused = state.phase === TrainingPhase.paused;
+  const isCountIn = state.phase === TrainingPhase.countIn;
+  const isRest = state.phase === TrainingPhase.rest;
+  const countInNumber = beatEvent?.isCountIn ? beatEvent.beatNumber : 3;
 
   return (
-    <View className='training-page'>
-      {/* Timer */}
-      <View className={`timer-section ${isCountdown ? 'timer-section--countdown' : ''}`}>
-        <Text className='phase-label'>{phaseLabel}</Text>
-        <Text className={`timer-value ${isCountdown ? 'timer-value--warning' : ''}`}>
-          {formatTime(displaySeconds)}
-        </Text>
-        <Text className='bpm-sub'>信号计数: {state.signalCount}</Text>
-      </View>
-
-      {/* Center area: Beat Ring or Direction Arrow */}
-      <View className='center-area'>
-        {signalEvent ? (
-          <DirectionArrow
-            direction={signalEvent.direction}
-            signalType={signalEvent.signalType}
-          />
-        ) : (
-          <BeatRing
-            beatNumber={beatEvent?.beatNumber ?? 0}
-            beatsPerBar={config.beatsPerBar}
-            pulse={!!beatEvent && !beatEvent.isCountIn}
-            currentBpm={state.currentBpm}
-          />
-        )}
-      </View>
-
-      {/* Controls */}
+    <View className={`training-page ${isRest ? 'training-page--rest' : ''}`}>
       {!isFinished && (
-        <View className='training-controls'>
-          <View className='control-btn control-btn--stop' onClick={handleStop}>
-            <Text className='control-btn-text'>停止</Text>
+        <>
+          {/* Timer */}
+          <View className={`timer-section ${isCountdown ? 'timer-section--countdown' : ''}`}>
+            <Text className={`phase-label ${isRest ? 'phase-label--rest' : ''}`}>{phaseLabel}</Text>
+            <Text className={`timer-value ${isCountdown ? 'timer-value--warning' : ''} ${isPaused ? 'timer-value--paused' : ''}`}>
+              {formatTime(displaySeconds)}
+            </Text>
+            <Text className='timer-unit'>{getTimerUnit(config, timerPhase)}</Text>
+            <Text className='bpm-sub'>信号计数 {state.signalCount}</Text>
           </View>
-          <View
-            className={`control-btn ${isPaused ? 'control-btn--resume' : 'control-btn--pause'}`}
-            onClick={handlePauseResume}
-          >
-            <Text className='control-btn-text'>{isPaused ? '继续' : '暂停'}</Text>
+
+          {/* Center area: count-in view, or BeatRing with signal overlay on top */}
+          <View className='center-area'>
+            {isCountIn ? (
+              <View className='count-in-overlay'>
+                <Text
+                  key={countInNumber}
+                  className={`count-in-number ${countInNumber === 0 ? 'count-in-number--go' : ''}`}
+                >
+                  {countInNumber > 0 ? countInNumber : '开始!'}
+                </Text>
+                <Text className='count-in-sub'>
+                  {countInNumber > 0 ? `准备开始 · ${config.bpm} BPM` : '开始训练'}
+                </Text>
+              </View>
+            ) : (
+              <>
+                <BeatRing
+                  beatNumber={beatEvent?.beatNumber ?? 0}
+                  beatsPerBar={config.beatsPerBar}
+                  pulse={!!beatEvent && !beatEvent.isCountIn && !isPaused}
+                  currentBpm={state.currentBpm}
+                  rest={isRest}
+                />
+                {signalEvent && <DirectionArrow direction={signalEvent.direction} />}
+              </>
+            )}
           </View>
-        </View>
+
+          {/* Rest hint */}
+          {isRest && (
+            <Text className='rest-hint'>放松呼吸，下一轮马上开始</Text>
+          )}
+
+          {/* Controls */}
+          <View className='training-controls'>
+            <View className='control-btn control-btn--stop' onClick={handleStop}>
+              <Text className='control-btn-text'>停止</Text>
+            </View>
+            <View
+              className={`control-btn ${isPaused ? 'control-btn--resume' : 'control-btn--pause'}`}
+              onClick={handlePauseResume}
+            >
+              <Text className='control-btn-text'>{isPaused ? '继续' : '暂停'}</Text>
+            </View>
+          </View>
+        </>
       )}
 
       {isFinished && (
         <View className='finished-section'>
-          <Text className='finished-text'>训练完成!</Text>
-          <Text className='finished-stats'>共 {state.signalCount} 次变向</Text>
-          <View className='control-btn control-btn--back' onClick={handleStop}>
-            <Text className='control-btn-text'>返回首页</Text>
+          <Text className='finished-badge'>训练完成</Text>
+          <Text className='finished-text'>干得漂亮！</Text>
+
+          <View className='finished-stats-card'>
+            <View className='stat-item'>
+              <Text className='stat-value'>{formatTime(state.totalElapsedSeconds)}</Text>
+              <Text className='stat-label'>用时</Text>
+            </View>
+            <View className='stat-divider' />
+            <View className='stat-item'>
+              <Text className='stat-value'>{state.signalCount}</Text>
+              <Text className='stat-label'>变向信号（次）</Text>
+            </View>
+            <View className='stat-divider' />
+            <View className='stat-item'>
+              <Text className='stat-value'>{state.avgBpm}</Text>
+              <Text className='stat-label'>平均 BPM</Text>
+            </View>
+          </View>
+
+          {config.mode === TrainingMode.interval && (
+            <Text className='finished-extra'>完成 {state.totalRounds} 轮训练 / 休息循环</Text>
+          )}
+
+          <View className='finished-actions'>
+            <View className='control-btn control-btn--again' onClick={handleRestart}>
+              <Text className='control-btn-text'>再来一次</Text>
+            </View>
+            <View className='finished-secondary'>
+              <Button className='control-btn control-btn--ghost share-btn' openType='share'>
+                <Text className='control-btn-text'>分享成绩</Text>
+              </Button>
+              <View className='control-btn control-btn--ghost' onClick={handleBackHome}>
+                <Text className='control-btn-text'>返回首页</Text>
+              </View>
+            </View>
           </View>
         </View>
       )}

@@ -40,6 +40,8 @@ class _TrainingScreenState extends State<TrainingScreen>
   int _countInValue = 3;
   int _countdownRemaining = -1;
   bool _isPaused = false;
+  bool _allowPop = false;
+  bool _finishedDialogShown = false;
   late AnimationController _timerFlashController;
   late Animation<double> _timerFlashAnim;
 
@@ -134,42 +136,114 @@ class _TrainingScreenState extends State<TrainingScreen>
     }
   }
 
-  void _stopTraining() {
-    _engine.stop();
+  /// Exit the screen cleanly; dispose() will stop the engine and release audio/wakelock.
+  void _exitScreen() {
+    if (!mounted) return;
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop();
+    });
   }
 
-  void _showFinishedDialog() {
-    showDialog(
+  Future<void> _confirmExit() async {
+    if (_state.phase == TrainingPhase.finished) {
+      _exitScreen();
+      return;
+    }
+    final confirmed = await showDialog<bool>(
       context: context,
-      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF1A1A2E),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('结束训练？',
+            style: TextStyle(color: Colors.white, fontSize: 18)),
+        content: const Text('当前训练进度不会保存，确定要结束吗？',
+            style: TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('继续训练',
+                style: TextStyle(color: Color(0xFF00E5FF), fontSize: 15)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('结束',
+                style: TextStyle(color: Color(0xFFE91E63), fontSize: 15)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      _exitScreen();
+    }
+  }
+
+  void _restartTraining() {
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => TrainingScreen(config: widget.config)),
+    );
+  }
+
+  void _showFinishedDialog() {
+    if (_finishedDialogShown || !mounted) return;
+    _finishedDialogShown = true;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('训练结束',
-            style: TextStyle(color: Colors.white), textAlign: TextAlign.center),
+            style: TextStyle(color: Colors.white, fontSize: 20), textAlign: TextAlign.center),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('时间: ${_formatTime(_state.elapsedSeconds)}',
-                style: const TextStyle(color: Colors.white70)),
-            const SizedBox(height: 8),
-            Text('变向信号: ${_state.signalCount} 次',
-                style: const TextStyle(color: Colors.white70)),
-            const SizedBox(height: 8),
-            Text('平均BPM: ${_state.currentBpm}',
-                style: const TextStyle(color: Colors.white70)),
+            _statRow('用时', _formatTime(_state.totalElapsedSeconds)),
+            const SizedBox(height: 10),
+            _statRow('变向信号', '${_state.signalCount} 次'),
+            const SizedBox(height: 10),
+            _statRow('平均 BPM', '${_state.avgBpm}'),
+            if (widget.config.mode == TrainingMode.interval) ...[
+              const SizedBox(height: 10),
+              _statRow('完成轮数', '${_state.totalRounds} 轮'),
+            ],
           ],
         ),
         actions: [
           TextButton(
             onPressed: () {
               Navigator.pop(ctx);
-              if (mounted) Navigator.pop(context);
+              _exitScreen();
             },
-            child: const Text('返回', style: TextStyle(fontSize: 16)),
+            child: const Text('返回首页',
+                style: TextStyle(color: Colors.white70, fontSize: 15)),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _restartTraining();
+            },
+            child: const Text('再来一次',
+                style: TextStyle(color: Color(0xFF00E5FF), fontSize: 15)),
           ),
         ],
+        ),
       ),
+    );
+  }
+
+  Widget _statRow(String label, String value) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 15)),
+        Text(value,
+            style: const TextStyle(
+                color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+      ],
     );
   }
 
@@ -196,27 +270,33 @@ class _TrainingScreenState extends State<TrainingScreen>
     final screenWidth = MediaQuery.of(context).size.width;
     final ringSize = (screenWidth * 0.48).clamp(160.0, 240.0);
 
-    return Scaffold(
-      backgroundColor: isRest ? const Color(0xFF16213E) : const Color(0xFF1A1A2E),
-      body: SafeArea(
-        child: Column(
-          children: [
-            const SizedBox(height: 8),
-            // Top: big timer + BPM
-            _buildHeader(isRest, isCountIn),
-            const SizedBox(height: 8),
-            // Middle: beat ring + direction or count-in
-            Expanded(
-              child: Center(
-                child: isCountIn
-                    ? _buildCountIn(ringSize)
-                    : _buildMainDisplay(ringSize, isRest),
+    return PopScope(
+      canPop: _allowPop,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _confirmExit();
+      },
+      child: Scaffold(
+        backgroundColor: isRest ? const Color(0xFF16213E) : const Color(0xFF1A1A2E),
+        body: SafeArea(
+          child: Column(
+            children: [
+              const SizedBox(height: 8),
+              // Top: big timer + BPM
+              _buildHeader(isRest, isCountIn),
+              const SizedBox(height: 8),
+              // Middle: beat ring + direction or count-in
+              Expanded(
+                child: Center(
+                  child: isCountIn
+                      ? _buildCountIn(ringSize)
+                      : _buildMainDisplay(ringSize, isRest),
+                ),
               ),
-            ),
-            // Bottom: pause + stop buttons
-            if (!isCountIn && !isFinished) _buildBottomButtons(isRest),
-            const SizedBox(height: 16),
-          ],
+              // Bottom: pause + stop buttons
+              if (!isCountIn && !isFinished) _buildBottomButtons(isRest),
+              const SizedBox(height: 16),
+            ],
+          ),
         ),
       ),
     );
@@ -351,10 +431,7 @@ class _TrainingScreenState extends State<TrainingScreen>
             width: 64,
             height: 64,
             child: FloatingActionButton(
-              onPressed: () {
-                _stopTraining();
-                Navigator.pop(context);
-              },
+              onPressed: _confirmExit,
               backgroundColor: const Color(0xFFE91E63),
               child:
                   const Icon(Icons.stop_rounded, size: 32, color: Colors.white),

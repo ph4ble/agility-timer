@@ -182,7 +182,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
                             color: selected ? Colors.white : Colors.white70)),
-                    Text(count == 2 ? '前/侧' : count == 3 ? '前/左/右' : '四方',
+                    Text(count == 2 ? '前/后' : count == 3 ? '前/左/右' : '四方',
                         style: TextStyle(fontSize: 9, color: selected ? Colors.white70 : Colors.white54)),
                   ],
                 ),

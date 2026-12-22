@@ -8,44 +8,50 @@
 .bpm-label {
   font-size: 13px;
   color: var(--color-text-dim);
-  margin-bottom: 4px;
+  margin-bottom: 6px;
   letter-spacing: 3px;
 }
 
 .bpm-value-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  width: 100%;
 }
 
 .bpm-value {
   font-size: 48px;
   font-weight: 700;
   color: var(--color-accent);
-  min-width: 100px;
+  min-width: 96px;
   text-align: center;
   font-variant-numeric: tabular-nums;
+  line-height: 1.05;
 }
 
 .bpm-btn {
-  width: 44px;
-  height: 36px;
-  border-radius: 8px;
-  background: var(--color-card);
+  min-width: 44px;
+  height: 44px;
+  padding: 0 2px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
   border: 1px solid var(--color-border);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  transition: background 0.12s ease, transform 0.12s ease;
 }
 
 .bpm-btn:active {
   background: var(--color-accent);
+  transform: scale(0.94);
 }
 
 .bpm-btn-text {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--color-text);
 }
@@ -55,13 +61,13 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 0 4px;
+  padding: 0 2px;
 }
 
 .bpm-range {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-text-hint);
-  width: 22px;
+  width: 28px;
   text-align: center;
   flex-shrink: 0;
 }

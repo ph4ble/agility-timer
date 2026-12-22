@@ -64,7 +64,7 @@ Repo: `wechat-mini-program/`
 ### Core Feature Set (Both Platforms)
 
 - **4 Training Modes**: Free, Timed, Progressive (BPM ramp), Interval (work/rest cycles)
-- **Metronome**: 20-300 BPM, configurable beats per bar
+- **Metronome**: 40-500 BPM, configurable beats per bar
 - **Random Direction Signals**: Within configurable beat intervals, 2-4 directions
 - **Dual Sound Types**: Generic alert tone / direction-specific tones (voice-like)
 - **Random BPM Variation**: Configurable % range, changes every few bars

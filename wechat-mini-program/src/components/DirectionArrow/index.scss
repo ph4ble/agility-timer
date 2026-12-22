@@ -1,14 +1,13 @@
-.direction-placeholder {
+.direction-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 200px;
-  height: 200px;
-}
-
-.direction-placeholder-text {
-  font-size: 16px;
-  color: var(--color-text-hint);
+  pointer-events: none;
 }
 
 .direction-arrow-container {
@@ -16,38 +15,42 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 200px;
-  height: 200px;
-  opacity: 0;
-  transform: scale(0.3);
-  transition: all 0.3s ease-out;
-}
-
-.direction-arrow--visible {
-  opacity: 1;
-  transform: scale(1);
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: rgba(20, 25, 46, 0.97);
+  border: 4px solid var(--dir-color, var(--color-cyan));
+  box-shadow: 0 0 36px var(--dir-glow, rgba(0, 229, 255, 0.3));
   animation: arrowPop 1.2s ease-out forwards;
 }
 
-@keyframes arrowPop {
-  0% { transform: scale(0.3); opacity: 0; }
-  20% { transform: scale(1.15); opacity: 1; }
-  35% { transform: scale(0.95); }
-  50% { transform: scale(1); opacity: 1; }
-  100% { transform: scale(1); opacity: 0; }
-}
+/* One accent color per direction, aligned with the Flutter app */
+.direction-arrow--forward { --dir-color: #4CAF50; --dir-glow: rgba(76, 175, 80, 0.35); }
+.direction-arrow--backward { --dir-color: #42A5F5; --dir-glow: rgba(66, 165, 245, 0.35); }
+.direction-arrow--left { --dir-color: #FFA726; --dir-glow: rgba(255, 167, 38, 0.35); }
+.direction-arrow--right { --dir-color: #FF6B8B; --dir-glow: rgba(255, 107, 139, 0.35); }
 
 .direction-arrow-icon {
-  font-size: 80px;
+  font-size: 84px;
   font-weight: 700;
-  color: var(--color-cyan);
+  color: var(--dir-color, var(--color-cyan));
   line-height: 1;
-  text-shadow: 0 0 20px rgba(0, 229, 255, 0.5);
+  text-shadow: 0 0 22px var(--dir-glow, rgba(0, 229, 255, 0.45));
 }
 
 .direction-arrow-word {
   font-size: 22px;
-  font-weight: 600;
-  color: var(--color-cyan);
-  margin-top: 8px;
+  font-weight: 700;
+  color: var(--dir-color, var(--color-cyan));
+  margin-top: 6px;
+  letter-spacing: 2px;
+}
+
+@keyframes arrowPop {
+  0% { transform: scale(0.35); opacity: 0; }
+  18% { transform: scale(1.12); opacity: 1; }
+  32% { transform: scale(0.96); opacity: 1; }
+  45% { transform: scale(1); opacity: 1; }
+  80% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1.04); opacity: 0; }
 }

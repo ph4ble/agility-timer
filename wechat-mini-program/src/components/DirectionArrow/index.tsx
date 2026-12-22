@@ -1,14 +1,12 @@
 import { View, Text } from '@tarojs/components';
-import { useEffect, useState } from 'react';
-import { Direction, DirectionSignalType } from '../../models/config';
+import { Direction } from '../../models/config';
 import './index.scss';
 
 interface DirectionArrowProps {
-  direction: Direction | null;
-  signalType: DirectionSignalType;
+  direction: Direction;
 }
 
-const DIR_LABELS: Record<Direction, string> = {
+const DIR_ICONS: Record<Direction, string> = {
   [Direction.forward]: '↑',
   [Direction.backward]: '↓',
   [Direction.left]: '←',
@@ -22,37 +20,13 @@ const DIR_WORDS: Record<Direction, string> = {
   [Direction.right]: '向右',
 };
 
-export default function DirectionArrow({ direction, signalType }: DirectionArrowProps) {
-  const [visible, setVisible] = useState(false);
-  const [currentDir, setCurrentDir] = useState<Direction | null>(null);
-
-  useEffect(() => {
-    if (!direction) return;
-    setCurrentDir(direction);
-    setVisible(false);
-    requestAnimationFrame(() => setVisible(true));
-    const timer = setTimeout(() => setVisible(false), 1200);
-    return () => clearTimeout(timer);
-  }, [direction, signalType]);
-
-  if (!currentDir) {
-    return (
-      <View className='direction-placeholder'>
-        <Text className='direction-placeholder-text'>等待指令</Text>
-      </View>
-    );
-  }
-
-  const isVoice = signalType === DirectionSignalType.dirForward ||
-    signalType === DirectionSignalType.dirBackward ||
-    signalType === DirectionSignalType.dirLeft ||
-    signalType === DirectionSignalType.dirRight;
-
+export default function DirectionArrow({ direction }: DirectionArrowProps) {
   return (
-    <View className={`direction-arrow-container ${visible ? 'direction-arrow--visible' : ''}`}>
-      <Text className='direction-arrow-icon'>{DIR_LABELS[currentDir]}</Text>
-      {isVoice && <Text className='direction-arrow-word'>{DIR_WORDS[currentDir]}</Text>}
-      {!isVoice && <Text className='direction-arrow-word'>变向!</Text>}
+    <View className='direction-overlay'>
+      <View className={`direction-arrow-container direction-arrow--${direction}`}>
+        <Text className='direction-arrow-icon'>{DIR_ICONS[direction]}</Text>
+        <Text className='direction-arrow-word'>{DIR_WORDS[direction]}</Text>
+      </View>
     </View>
   );
 }

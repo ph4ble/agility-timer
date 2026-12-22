@@ -29,6 +29,8 @@ class TrainingState {
   final int roundNumber;
   final int totalRounds;
   final Direction? lastDirection;
+  final int totalElapsedSeconds;
+  final int avgBpm;
 
   TrainingState({
     this.phase = TrainingPhase.idle,
@@ -40,6 +42,8 @@ class TrainingState {
     this.roundNumber = 1,
     this.totalRounds = 1,
     this.lastDirection,
+    this.totalElapsedSeconds = 0,
+    this.avgBpm = 100,
   });
 }
 
@@ -57,11 +61,16 @@ class TrainingEngine {
   final Random _random = Random();
   Timer? _durationTimer;
   Timer? _bpmTimer;
+  Timer? _progressiveTimer;
+  TrainingPhase? _phaseBeforePause;
   StreamSubscription<BeatEvent>? _beatSub;
 
   int _signalCount = 0;
   int _beatsSinceLastSignal = 0;
   int _elapsedSeconds = 0;
+  int _totalElapsedSeconds = 0;
+  int _bpmSum = 0;
+  int _bpmSamples = 0;
   int _roundNumber = 1;
   int _currentBpm;
   int _baseBpm;
@@ -89,6 +98,9 @@ class TrainingEngine {
     _signalCount = 0;
     _beatsSinceLastSignal = 0;
     _elapsedSeconds = 0;
+    _totalElapsedSeconds = 0;
+    _bpmSum = 0;
+    _bpmSamples = 0;
     _roundNumber = 1;
     _lastDirection = null;
     _currentBpm = config.bpm;
@@ -126,25 +138,41 @@ class TrainingEngine {
 
   void pause() {
     if (_phase != TrainingPhase.running && _phase != TrainingPhase.rest) return;
+    _phaseBeforePause = _phase;
     _phase = TrainingPhase.paused;
     _metronome.stop();
-    _durationTimer?.cancel();
-    _bpmTimer?.cancel();
+    _cancelTimers();
     _emitState();
+  }
+
+  void _cancelTimers() {
+    _durationTimer?.cancel();
+    _durationTimer = null;
+    _bpmTimer?.cancel();
+    _bpmTimer = null;
+    _progressiveTimer?.cancel();
+    _progressiveTimer = null;
   }
 
   void resume() {
     if (_phase != TrainingPhase.paused) return;
+    final prevPhase = _phaseBeforePause;
+    _phaseBeforePause = null;
 
-    // Determine which phase to resume
-    // We use a simple approach: if _roundNumber was in rest, resume rest
-    // This is inferred from the last state before pause
-    // For simplicity, we use _lastPhaseBeforePause approach:
-    // Actually let's check: we don't track the pre-pause phase.
-    // Let me use the elapsed time and config to determine.
-
-    // Simple: just resume as running. Interval mode needs more care.
-    // For now, resume metronome and timers.
+    // Interval mode: continue the exact work/rest phase from where it paused
+    if (config.mode == TrainingMode.interval &&
+        (prevPhase == TrainingPhase.running || prevPhase == TrainingPhase.rest)) {
+      _phase = prevPhase!;
+      _metronome.start();
+      _startRandomBpmVariation();
+      _emitState();
+      if (prevPhase == TrainingPhase.running) {
+        _runIntervalWorkTimer();
+      } else {
+        _runRestTimer();
+      }
+      return;
+    }
 
     _phase = TrainingPhase.running;
     _metronome.start();
@@ -152,6 +180,16 @@ class TrainingEngine {
     _startRandomBpmVariation();
     _emitState();
   }
+
+  /// Advance the 1-second clock and accumulate BPM samples for the average.
+  void _tickSecond() {
+    _elapsedSeconds++;
+    _totalElapsedSeconds++;
+    _bpmSum += _currentBpm;
+    _bpmSamples++;
+  }
+
+  int get _avgBpm => _bpmSamples > 0 ? (_bpmSum / _bpmSamples).round() : _currentBpm;
 
   void _startRandomBpmVariation() {
     if (!config.enableRandomBpm) return;
@@ -176,6 +214,9 @@ class TrainingEngine {
 
     _beatController.add(beat);
     _tickController.add(null);
+
+    // Direction signals only fire while actively training, never during rest
+    if (_phase != TrainingPhase.running) return;
 
     if (_beatsSinceLastSignal >= config.minBeatsToChange) {
       final maxBeats = config.maxBeatsToChange;
@@ -220,16 +261,18 @@ class TrainingEngine {
 
   void _startDurationTracking() {
     _durationTimer?.cancel();
+    _progressiveTimer?.cancel();
+    _progressiveTimer = null;
 
     if (config.mode == TrainingMode.free) {
       _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        _elapsedSeconds++;
+        _tickSecond();
         _emitState();
       });
     } else if (config.mode == TrainingMode.timed) {
       final totalSecs = config.trainingDuration.inSeconds;
       _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        _elapsedSeconds++;
+        _tickSecond();
         _emitState();
         _checkCountdown(totalSecs);
         if (_elapsedSeconds >= totalSecs) {
@@ -239,10 +282,10 @@ class TrainingEngine {
       });
     } else if (config.mode == TrainingMode.progressive) {
       _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        _elapsedSeconds++;
+        _tickSecond();
         _emitState();
       });
-      Timer.periodic(const Duration(seconds: 20), (_) {
+      _progressiveTimer = Timer.periodic(const Duration(seconds: 20), (_) {
         if (_phase == TrainingPhase.running && _currentBpm < 500) {
           _baseBpm = min(500, _baseBpm + 5);
           _currentBpm = _baseBpm;
@@ -272,15 +315,20 @@ class TrainingEngine {
   }
 
   void _startIntervalWorkPhase() {
+    _durationTimer?.cancel();
     _phase = TrainingPhase.running;
     _emitState();
     _elapsedSeconds = 0;
+    _beatsSinceLastSignal = 0;
     _countdown10Fired = false;
     _countdown5Fired = false;
+    _runIntervalWorkTimer();
+  }
 
+  void _runIntervalWorkTimer() {
     _durationTimer?.cancel();
     _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      _elapsedSeconds++;
+      _tickSecond();
       _emitState();
       _checkCountdown(config.intervalWorkSeconds);
       if (_elapsedSeconds >= config.intervalWorkSeconds) {
@@ -295,15 +343,20 @@ class TrainingEngine {
   }
 
   void _startRestPhase() {
+    _durationTimer?.cancel();
     _phase = TrainingPhase.rest;
     _emitState();
     _elapsedSeconds = 0;
+    _beatsSinceLastSignal = 0;
     _countdown10Fired = false;
     _countdown5Fired = false;
+    _runRestTimer();
+  }
 
+  void _runRestTimer() {
     _durationTimer?.cancel();
     _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      _elapsedSeconds++;
+      _tickSecond();
       _emitState();
       if (_elapsedSeconds >= config.intervalRestSeconds) {
         _roundNumber++;
@@ -316,8 +369,7 @@ class TrainingEngine {
     _phase = TrainingPhase.finished;
     _emitState();
     _metronome.stop();
-    _durationTimer?.cancel();
-    _bpmTimer?.cancel();
+    _cancelTimers();
     _beatSub?.cancel();
   }
 
@@ -348,6 +400,8 @@ class TrainingEngine {
       roundNumber: _roundNumber,
       totalRounds: config.mode == TrainingMode.interval ? config.intervalRounds : 1,
       lastDirection: _lastDirection,
+      totalElapsedSeconds: _totalElapsedSeconds,
+      avgBpm: _avgBpm,
     ));
   }
 }

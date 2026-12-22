@@ -19,6 +19,8 @@ export interface TrainingState {
   roundNumber: number;
   totalRounds: number;
   lastDirection: Direction | null;
+  totalElapsedSeconds: number;
+  avgBpm: number;
 }
 
 export interface SignalEvent {
@@ -47,16 +49,21 @@ export class TrainingEngine {
   private signalCount = 0;
   private beatsSinceLastSignal = 0;
   private elapsedSeconds = 0;
+  private totalElapsedSeconds = 0;
+  private bpmSum = 0;
+  private bpmSamples = 0;
   private roundNumber = 1;
   private currentBpm: number;
   private baseBpm: number;
   private lastDirection: Direction | null = null;
   private phase: TrainingPhase = TrainingPhase.idle;
+  private phaseBeforePause: TrainingPhase | null = null;
   private countdown10Fired = false;
   private countdown5Fired = false;
 
   private durationTimer: ReturnType<typeof setInterval> | null = null;
   private bpmTimer: ReturnType<typeof setInterval> | null = null;
+  private progressiveTimer: ReturnType<typeof setInterval> | null = null;
   private boundOnBeat: (e: BeatEvent) => void;
 
   constructor(config: TrainingConfig) {
@@ -94,6 +101,9 @@ export class TrainingEngine {
     this.signalCount = 0;
     this.beatsSinceLastSignal = 0;
     this.elapsedSeconds = 0;
+    this.totalElapsedSeconds = 0;
+    this.bpmSum = 0;
+    this.bpmSamples = 0;
     this.roundNumber = 1;
     this.lastDirection = null;
     this.currentBpm = this.config.bpm;
@@ -129,6 +139,7 @@ export class TrainingEngine {
 
   pause(): void {
     if (this.phase !== TrainingPhase.running && this.phase !== TrainingPhase.rest) return;
+    this.phaseBeforePause = this.phase;
     this.phase = TrainingPhase.paused;
     this.metronome.stop();
     this.clearTimers();
@@ -137,6 +148,24 @@ export class TrainingEngine {
 
   resume(): void {
     if (this.phase !== TrainingPhase.paused) return;
+    const prevPhase = this.phaseBeforePause;
+    this.phaseBeforePause = null;
+
+    // Interval mode: continue the exact work/rest phase from where it paused
+    if (this.config.mode === TrainingMode.interval &&
+        (prevPhase === TrainingPhase.running || prevPhase === TrainingPhase.rest)) {
+      this.phase = prevPhase;
+      this.metronome.start();
+      this.startRandomBpmVariation();
+      this.emitState();
+      if (prevPhase === TrainingPhase.running) {
+        this.runIntervalWorkTimer();
+      } else {
+        this.runRestTimer();
+      }
+      return;
+    }
+
     this.phase = TrainingPhase.running;
     this.metronome.start();
     this.startDurationTracking();
@@ -160,6 +189,19 @@ export class TrainingEngine {
   private clearTimers(): void {
     if (this.durationTimer !== null) { clearInterval(this.durationTimer); this.durationTimer = null; }
     if (this.bpmTimer !== null) { clearInterval(this.bpmTimer); this.bpmTimer = null; }
+    if (this.progressiveTimer !== null) { clearInterval(this.progressiveTimer); this.progressiveTimer = null; }
+  }
+
+  /** Advance the 1-second clock and accumulate BPM samples for the average. */
+  private tickSecond(): void {
+    this.elapsedSeconds++;
+    this.totalElapsedSeconds++;
+    this.bpmSum += this.currentBpm;
+    this.bpmSamples++;
+  }
+
+  private getAvgBpm(): number {
+    return this.bpmSamples > 0 ? Math.round(this.bpmSum / this.bpmSamples) : this.currentBpm;
   }
 
   private delay(ms: number): Promise<void> {
@@ -174,6 +216,9 @@ export class TrainingEngine {
     this.beatsSinceLastSignal++;
     this.handler.beat?.(beat);
     this.handler.tick?.();
+
+    // Direction signals only fire while actively training, never during rest
+    if (this.phase !== TrainingPhase.running) return;
 
     if (this.beatsSinceLastSignal >= this.config.minBeatsToChange) {
       const maxBeats = this.config.maxBeatsToChange;
@@ -234,13 +279,13 @@ export class TrainingEngine {
 
     if (this.config.mode === TrainingMode.free) {
       this.durationTimer = setInterval(() => {
-        this.elapsedSeconds++;
+        this.tickSecond();
         this.emitState();
       }, 1000);
     } else if (this.config.mode === TrainingMode.timed) {
       const totalSecs = this.config.trainingDuration * 60;
       this.durationTimer = setInterval(() => {
-        this.elapsedSeconds++;
+        this.tickSecond();
         this.emitState();
         this.checkCountdown(totalSecs);
         if (this.elapsedSeconds >= totalSecs) {
@@ -250,10 +295,10 @@ export class TrainingEngine {
       }, 1000);
     } else if (this.config.mode === TrainingMode.progressive) {
       this.durationTimer = setInterval(() => {
-        this.elapsedSeconds++;
+        this.tickSecond();
         this.emitState();
       }, 1000);
-      setInterval(() => {
+      this.progressiveTimer = setInterval(() => {
         if (this.phase === TrainingPhase.running && this.currentBpm < 500) {
           this.baseBpm = Math.min(500, this.baseBpm + 5);
           this.currentBpm = this.baseBpm;
@@ -278,14 +323,22 @@ export class TrainingEngine {
   }
 
   private startIntervalWorkPhase(): void {
+    if (this.durationTimer !== null) {
+      clearInterval(this.durationTimer);
+      this.durationTimer = null;
+    }
     this.phase = TrainingPhase.running;
     this.emitState();
     this.elapsedSeconds = 0;
+    this.beatsSinceLastSignal = 0;
     this.countdown10Fired = false;
     this.countdown5Fired = false;
+    this.runIntervalWorkTimer();
+  }
 
+  private runIntervalWorkTimer(): void {
     this.durationTimer = setInterval(() => {
-      this.elapsedSeconds++;
+      this.tickSecond();
       this.emitState();
       this.checkCountdown(this.config.intervalWorkSeconds);
       if (this.elapsedSeconds >= this.config.intervalWorkSeconds) {
@@ -300,14 +353,22 @@ export class TrainingEngine {
   }
 
   private startRestPhase(): void {
+    if (this.durationTimer !== null) {
+      clearInterval(this.durationTimer);
+      this.durationTimer = null;
+    }
     this.phase = TrainingPhase.rest;
     this.emitState();
     this.elapsedSeconds = 0;
+    this.beatsSinceLastSignal = 0;
     this.countdown10Fired = false;
     this.countdown5Fired = false;
+    this.runRestTimer();
+  }
 
+  private runRestTimer(): void {
     this.durationTimer = setInterval(() => {
-      this.elapsedSeconds++;
+      this.tickSecond();
       this.emitState();
       if (this.elapsedSeconds >= this.config.intervalRestSeconds) {
         this.roundNumber++;
@@ -331,6 +392,8 @@ export class TrainingEngine {
       roundNumber: this.roundNumber,
       totalRounds: this.config.mode === TrainingMode.interval ? this.config.intervalRounds : 1,
       lastDirection: this.lastDirection,
+      totalElapsedSeconds: this.totalElapsedSeconds,
+      avgBpm: this.getAvgBpm(),
     });
   }
 }

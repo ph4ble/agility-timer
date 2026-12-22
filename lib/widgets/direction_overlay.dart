@@ -94,7 +94,22 @@ class DirectionOverlayState extends State<DirectionOverlay> with SingleTickerPro
           BoxShadow(color: color.withOpacity(0.5), blurRadius: 30, spreadRadius: 10),
         ],
       ),
-      child: Icon(icon, size: widget.size * 0.5, color: Colors.white),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: widget.size * 0.42, color: Colors.white),
+          const SizedBox(height: 2),
+          Text(
+            dir.label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 2,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

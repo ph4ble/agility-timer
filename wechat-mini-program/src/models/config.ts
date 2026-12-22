@@ -76,9 +76,15 @@ export const DEFAULT_CONFIG: TrainingConfig = {
 
 export function getActiveDirections(count: number): Direction[] {
   switch (count) {
-    case 2: return [Direction.forward, Direction.left, Direction.right];
-    case 3: return [Direction.forward, Direction.left, Direction.right];
+    case 2: return [Direction.forward, Direction.backward];
     case 4: return [Direction.forward, Direction.backward, Direction.left, Direction.right];
+    case 3:
     default: return [Direction.forward, Direction.left, Direction.right];
   }
 }
+
+export const DIRECTION_COUNT_OPTIONS: { count: number; label: string }[] = [
+  { count: 2, label: '前 / 后' },
+  { count: 3, label: '前 / 左 / 右' },
+  { count: 4, label: '前后左右' },
+];
