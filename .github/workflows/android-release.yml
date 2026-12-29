@@ -28,6 +28,14 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Patch audioplayers_android compileSdk to 36
+        run: |
+          for f in "$HOME/.pub-cache/hosted/pub.dev"/audioplayers_android-*/android/build.gradle; do
+            if [ -f "$f" ]; then
+              sed -i 's/compileSdkVersion 33/compileSdkVersion 36/g; s/compileSdk 33/compileSdk 36/g' "$f"
+            fi
+          done
+
       - name: Run Flutter tests
         run: flutter test
 
