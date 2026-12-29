@@ -29,7 +29,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     // Compute flex ratios so sections with more content get more space
-    int randomFlex = _randomBpm ? 3 : 1;
+    int randomFlex = _randomBpm ? 3 : 2;
     int modeFlex;
     switch (_mode) {
       case TrainingMode.interval:

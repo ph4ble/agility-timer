@@ -9,8 +9,9 @@ export function getAiSettings() {
   const model = (process.env.AI_MODEL || DEFAULT_MODEL).trim();
   const fallbackModel = (process.env.AI_FALLBACK_MODEL || '').trim();
   const provider = (process.env.AI_PROVIDER_NAME || 'amd-token-factory').trim();
-  const timeoutMs = Number(process.env.AI_TIMEOUT_MS || 18000);
-  return { baseUrl, apiKey, model, fallbackModel, provider, timeoutMs };
+  const reasoningEffort = (process.env.AI_REASONING_EFFORT || '').trim();
+  const timeoutMs = Number(process.env.AI_TIMEOUT_MS || 25000);
+  return { baseUrl, apiKey, model, fallbackModel, provider, reasoningEffort, timeoutMs };
 }
 
 function extractJsonObject(text) {
@@ -27,26 +28,30 @@ function extractJsonObject(text) {
   return JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
 }
 
-async function callChatCompletion({ baseUrl, apiKey, model, timeoutMs, systemPrompt, userPrompt }) {
+async function callChatCompletion({ baseUrl, apiKey, model, reasoningEffort, timeoutMs, systemPrompt, userPrompt }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const start = Date.now();
   try {
+    const reqBody = {
+      model,
+      temperature: 0.4,
+      max_tokens: 1200,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+    };
+    if (reasoningEffort) {
+      reqBody.reasoning_effort = reasoningEffort;
+    }
     const res = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({
-        model,
-        temperature: 0.5,
-        max_tokens: 700,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-      }),
+      body: JSON.stringify(reqBody),
       signal: controller.signal,
     });
 
