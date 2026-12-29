@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/training_config.dart';
+import '../services/ai_service.dart';
 import '../widgets/bpm_control.dart';
 import 'training_screen.dart';
 
@@ -49,6 +50,28 @@ class _HomeScreenState extends State<HomeScreen> {
         elevation: 0,
         centerTitle: true,
         toolbarHeight: 44,
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: TextButton.icon(
+              onPressed: _openAiCoachSheet,
+              icon: const Icon(Icons.auto_awesome, size: 16, color: Color(0xFF00E5FF)),
+              label: const Text(
+                'AI 教练',
+                style: TextStyle(
+                  color: Color(0xFF00E5FF),
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                backgroundColor: const Color(0x2200E5FF),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
+            ),
+          ),
+        ],
       ),
       body: SafeArea(
         child: Padding(
@@ -442,6 +465,236 @@ class _HomeScreenState extends State<HomeScreen> {
               style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
         ),
       ],
+    );
+  }
+
+  void _applyConfig(TrainingConfig cfg) {
+    setState(() {
+      _bpm = cfg.bpm;
+      _minBeats = cfg.minBeatsToChange.clamp(2, 16);
+      _maxBeats = cfg.maxBeatsToChange.clamp(_minBeats, 32);
+      _directionCount = cfg.directionCount.clamp(2, 4);
+      _durationMinutes = cfg.trainingDuration.inMinutes.clamp(1, 60);
+      _mode = cfg.mode;
+      _soundType = cfg.signalSoundType;
+      _randomBpm = cfg.enableRandomBpm;
+      _randomBpmPercent = cfg.randomBpmPercent.clamp(5, 30);
+      _intervalWorkSeconds = cfg.intervalWorkSeconds;
+      _intervalRestSeconds = cfg.intervalRestSeconds;
+      _intervalRounds = cfg.intervalRounds.clamp(1, 20);
+    });
+  }
+
+  void _openAiCoachSheet() {
+    String sport = '拳击步法';
+    String level = '进阶';
+    final goalController = TextEditingController();
+    bool loading = false;
+    AiPlanResult? plan;
+
+    const sports = ['拳击步法', '羽毛球', '篮球滑步', '网球', '折返冲刺', '康复步态'];
+    const levels = ['新手', '进阶', '竞技'];
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF16213E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            16,
+            18,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.auto_awesome, color: Color(0xFF00E5FF), size: 20),
+                    SizedBox(width: 8),
+                    Text(
+                      'AI 教练定制方案',
+                      style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Text('运动项目', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: sports.map((s) {
+                    final selected = sport == s;
+                    return ChoiceChip(
+                      label: Text(s, style: TextStyle(color: selected ? Colors.white : Colors.white70, fontSize: 12)),
+                      selected: selected,
+                      selectedColor: const Color(0xFFE91E63),
+                      backgroundColor: Colors.white10,
+                      onSelected: (_) => setModalState(() => sport = s),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 10),
+                const Text('当前水平', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  children: levels.map((lv) {
+                    final selected = level == lv;
+                    return ChoiceChip(
+                      label: Text(lv, style: TextStyle(color: selected ? Colors.white : Colors.white70, fontSize: 12)),
+                      selected: selected,
+                      selectedColor: const Color(0xFFE91E63),
+                      backgroundColor: Colors.white10,
+                      onSelected: (_) => setModalState(() => level = lv),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: goalController,
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                  decoration: InputDecoration(
+                    hintText: '训练目标（可选，如：强化左右闪避反击）',
+                    hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
+                    filled: true,
+                    fillColor: Colors.white10,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: ElevatedButton(
+                    onPressed: loading
+                        ? null
+                        : () async {
+                            setModalState(() => loading = true);
+                            final res = await AiService.generatePlan(
+                              sport: sport,
+                              level: level,
+                              durationMinutes: _durationMinutes,
+                              goal: goalController.text.trim(),
+                            );
+                            if (ctx.mounted) {
+                              setModalState(() {
+                                plan = res;
+                                loading = false;
+                              });
+                            }
+                          },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF00E5FF),
+                      foregroundColor: const Color(0xFF081A2B),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: Text(
+                      loading ? 'AI 正在生成方案…' : (plan == null ? '生成 AI 训练方案' : '重新生成'),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+                if (plan != null) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1A1A2E),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0x4400E5FF)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                plan!.title,
+                                style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0x2200E5FF),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                plan!.isAi ? 'AI 定制' : '离线模板',
+                                style: const TextStyle(color: Color(0xFF00E5FF), fontSize: 11),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(plan!.summary, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${plan!.config.bpm} BPM · ${plan!.config.directionCount} 方向 · ${plan!.config.minBeatsToChange}-${plan!.config.maxBeatsToChange} 拍变向',
+                          style: const TextStyle(color: Color(0xFF00E5FF), fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () {
+                                  _applyConfig(plan!.config);
+                                  Navigator.pop(ctx);
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  side: const BorderSide(color: Colors.white24),
+                                ),
+                                child: const Text('载入参数'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: ElevatedButton(
+                                onPressed: () {
+                                  final cfg = plan!.config;
+                                  _applyConfig(cfg);
+                                  Navigator.pop(ctx);
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(builder: (_) => TrainingScreen(config: cfg)),
+                                  );
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFE91E63),
+                                  foregroundColor: Colors.white,
+                                ),
+                                child: const Text('一键开练'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 

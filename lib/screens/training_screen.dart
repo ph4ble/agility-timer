@@ -8,6 +8,7 @@ import '../engines/metronome_engine.dart';
 import '../engines/tone_generator.dart';
 import '../engines/training_engine.dart';
 import '../models/training_config.dart';
+import '../services/ai_service.dart';
 import '../services/audio_service.dart';
 import '../widgets/beat_ring.dart';
 import '../widgets/direction_overlay.dart';
@@ -178,58 +179,129 @@ class _TrainingScreenState extends State<TrainingScreen>
     }
   }
 
-  void _restartTraining() {
+  void _restartTraining([TrainingConfig? nextConfig]) {
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => TrainingScreen(config: widget.config)),
+      MaterialPageRoute(builder: (_) => TrainingScreen(config: nextConfig ?? widget.config)),
     );
   }
 
   void _showFinishedDialog() {
     if (_finishedDialogShown || !mounted) return;
     _finishedDialogShown = true;
+    final reviewFuture = AiService.generateReview(
+      config: widget.config,
+      durationSeconds: _state.totalElapsedSeconds,
+      signalCount: _state.signalCount,
+      avgBpm: _state.avgBpm,
+    );
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => PopScope(
         canPop: false,
-        child: AlertDialog(
-        backgroundColor: const Color(0xFF1A1A2E),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('训练结束',
-            style: TextStyle(color: Colors.white, fontSize: 20), textAlign: TextAlign.center),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _statRow('用时', _formatTime(_state.totalElapsedSeconds)),
-            const SizedBox(height: 10),
-            _statRow('变向信号', '${_state.signalCount} 次'),
-            const SizedBox(height: 10),
-            _statRow('平均 BPM', '${_state.avgBpm}'),
-            if (widget.config.mode == TrainingMode.interval) ...[
-              const SizedBox(height: 10),
-              _statRow('完成轮数', '${_state.totalRounds} 轮'),
-            ],
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _exitScreen();
-            },
-            child: const Text('返回首页',
-                style: TextStyle(color: Colors.white70, fontSize: 15)),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _restartTraining();
-            },
-            child: const Text('再来一次',
-                style: TextStyle(color: Color(0xFF00E5FF), fontSize: 15)),
-          ),
-        ],
+        child: FutureBuilder<AiReviewResult>(
+          future: reviewFuture,
+          builder: (ctx, snapshot) {
+            final review = snapshot.data;
+            return AlertDialog(
+              backgroundColor: const Color(0xFF1A1A2E),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: const Text(
+                '训练结束',
+                style: TextStyle(color: Colors.white, fontSize: 20),
+                textAlign: TextAlign.center,
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _statRow('用时', _formatTime(_state.totalElapsedSeconds)),
+                    const SizedBox(height: 10),
+                    _statRow('变向信号', '${_state.signalCount} 次'),
+                    const SizedBox(height: 10),
+                    _statRow('平均 BPM', '${_state.avgBpm}'),
+                    if (widget.config.mode == TrainingMode.interval) ...[
+                      const SizedBox(height: 10),
+                      _statRow('完成轮数', '${_state.totalRounds} 轮'),
+                    ],
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0x1800E5FF),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0x4400E5FF)),
+                      ),
+                      child: review == null
+                          ? const Text(
+                              'AI 教练复盘分析中…',
+                              style: TextStyle(color: Colors.white70, fontSize: 12),
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    const Text(
+                                      'AI 训练复盘',
+                                      style: TextStyle(
+                                        color: Color(0xFF00E5FF),
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    Text(
+                                      review.rating,
+                                      style: const TextStyle(color: Colors.white70, fontSize: 11),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(review.summary, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                                const SizedBox(height: 6),
+                                Text(
+                                  '下轮建议：${review.suggestion}',
+                                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _exitScreen();
+                  },
+                  child: const Text('返回首页', style: TextStyle(color: Colors.white70, fontSize: 14)),
+                ),
+                if (review != null)
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _restartTraining(review.nextConfig);
+                    },
+                    child: Text(
+                      '按建议再练(${review.nextConfig.bpm})',
+                      style: const TextStyle(color: Color(0xFFE91E63), fontSize: 14),
+                    ),
+                  ),
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _restartTraining();
+                  },
+                  child: const Text('再来一次', style: TextStyle(color: Color(0xFF00E5FF), fontSize: 14)),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

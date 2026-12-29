@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agility Timer — 开源体育敏捷训练计时器 & AI 教练</title>
+  <meta name="description" content="开源专业级体育敏捷训练计时器：40–500 BPM 高精度节拍器 + 随机变向信号 + AI 训练方案生成与复盘。支持 Android 与微信小程序，MIT 开源免费。" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a href="#" class="brand">
+        <span class="brand-dot"></span>
+        <span>Agility Timer</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features">核心功能</a>
+        <a href="#ai-demo">AI 教练演示</a>
+        <a href="#download">双端下载</a>
+        <a href="https://github.com/ph4ble/agility-timer" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="badge-row">
+            <span class="pill pill-accent">MIT 开源免费</span>
+            <span class="pill">Android + 微信小程序</span>
+            <span class="pill pill-cyan">AI 教练上线</span>
+          </div>
+          <h1>高精度节拍器 + 随机变向信号，<br />用 <span class="text-gradient">AI</span> 练出实战反应力</h1>
+          <p class="hero-desc">
+            专为拳击、羽毛球、篮球、网球、田径及运动康复设计的敏捷训练工具。
+            40–500 BPM 节拍引导 + 不可预判的方向信号，搭配 AI 教练方案生成与训后复盘，断网仍可 100% 离线训练。
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#ai-demo">体验 AI 方案生成</a>
+            <a class="btn btn-secondary" href="https://github.com/ph4ble/agility-timer/releases" target="_blank" rel="noopener">下载 Android APK</a>
+            <a class="btn btn-ghost" href="https://github.com/ph4ble/agility-timer" target="_blank" rel="noopener">查看源码</a>
+          </div>
+          <div class="hero-meta">
+            <span>实际应用于杭州业余拳击「凡人拳王」日常步法训练</span>
+            <span>·</span>
+            <span>无广告 · 零付费墙</span>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <div class="phone-mock">
+            <div class="phone-top">
+              <span class="phone-phase">训练 2/6</span>
+              <span class="phone-timer">00:24</span>
+              <span class="phone-sub">信号计数 7</span>
+            </div>
+            <div class="ring-wrap">
+              <div class="beat-ring">
+                <span class="ring-bpm">140</span>
+                <span class="ring-unit">BPM</span>
+              </div>
+              <div class="dir-chip">← 向左变向</div>
+            </div>
+            <div class="phone-dots">
+              <span class="dot active"></span>
+              <span class="dot active"></span>
+              <span class="dot current"></span>
+              <span class="dot"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="section">
+      <div class="container">
+        <h2 class="section-title">为什么运动员选择 Agility Timer</h2>
+        <p class="section-sub">把昂贵的专业变向反应训练灯，装进手机和微信里。</p>
+        <div class="cards-grid">
+          <article class="card">
+            <div class="card-tag">40–500 BPM</div>
+            <h3>漂移补偿节拍引擎</h3>
+            <p>支持自由、定时、递增（每 20 秒 +5 BPM）、间歇四种训练模式，可选 ±5%~30% 随机变速打破身体节奏适应。</p>
+          </article>
+          <article class="card">
+            <div class="card-tag">2 / 3 / 4 方向</div>
+            <h3>听声辨向，无需低头</h3>
+            <p>内置数学合成 WAV 音效引擎，零外部音频依赖；支持方向区分音调，盯紧沙袋或球网也能第一时间启动第一步。</p>
+          </article>
+          <article class="card">
+            <div class="card-tag">AI 教练</div>
+            <h3>个性化方案与训后复盘</h3>
+            <p>输入运动项目、水平和目标，AI 自动生成匹配 BPM、间歇轮次与变向频率的方案；训练结束自动复盘并给出下一次配速建议。</p>
+          </article>
+          <article class="card">
+            <div class="card-tag">离线优先</div>
+            <h3>断网零降级体验</h3>
+            <p>AI 仅作为云端增强能力，API Key 严格托管于服务端；在地下拳馆或无网场馆时自动切换本地模板与完整离线计时。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live AI Demo -->
+    <section id="ai-demo" class="section section-alt">
+      <div class="container">
+        <div class="demo-header">
+          <div>
+            <h2 class="section-title">在线体验 AI 训练方案生成</h2>
+            <p class="section-sub">实时调用与 Android / 微信小程序一致的后端 AI 接口，生成可直接载入计时器的训练参数。</p>
+          </div>
+          <div class="stats-pill" id="live-stats">
+            <span class="stats-dot"></span>
+            <span id="stats-text">正在获取实时用量…</span>
+          </div>
+        </div>
+
+        <div class="demo-grid">
+          <form id="ai-form" class="card demo-form">
+            <div class="form-group">
+              <label for="sport">运动项目</label>
+              <select id="sport" name="sport">
+                <option value="拳击步法">拳击步法</option>
+                <option value="羽毛球">羽毛球步法</option>
+                <option value="篮球防守滑步">篮球防守滑步</option>
+                <option value="网球底线移动">网球底线移动</option>
+                <option value="折返跑冲刺">田径折返冲刺</option>
+                <option value="膝踝康复步态">术后 / 膝踝康复步态</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="level">训练水平</label>
+                <select id="level" name="level">
+                  <option value="新手">新手入门</option>
+                  <option value="进阶" selected>进阶训练</option>
+                  <option value="竞技">业余赛事 / 竞技</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="duration">计划时长（分钟）</label>
+                <input id="duration" name="durationMinutes" type="number" min="1" max="60" value="5" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="goal">训练目标 / 备注（可选）</label>
+              <input id="goal" name="goal" type="text" maxlength="100" placeholder="例如：备战业余拳赛，强化左右闪避后反击步频" />
+            </div>
+            <button type="submit" class="btn btn-primary btn-full" id="submit-btn">生成 AI 训练方案</button>
+          </form>
+
+          <div class="card demo-result" id="demo-result">
+            <div class="result-placeholder">
+              <p class="placeholder-title">点击左侧「生成 AI 训练方案」</p>
+              <p class="placeholder-sub">AI 教练将输出模式、BPM、方向数、变向间隔与动作要点；在手机端支持一键载入直接开练。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download / Platforms -->
+    <section id="download" class="section">
+      <div class="container">
+        <h2 class="section-title">双端已发布，开源免费</h2>
+        <p class="section-sub">选择适合你的设备，随时随地开始敏捷训练。</p>
+        <div class="platform-grid">
+          <div class="card platform-card">
+            <h3>Android 客户端（Flutter）</h3>
+            <p>完整离线节拍与变向引擎、屏幕常亮、本地训练记录，直连 AI 教练服务生成方案与训后复盘。</p>
+            <a class="btn btn-primary" href="https://github.com/ph4ble/agility-timer/releases" target="_blank" rel="noopener">前往 GitHub Releases 下载 APK</a>
+          </div>
+          <div class="card platform-card">
+            <h3>微信小程序（Taro 4 + React）</h3>
+            <p>无需安装，打开微信搜索 <strong>「敏捷训练计时器」</strong> 即刻使用。支持运动预设、音调试听、成绩分享及微信云开发 AI 教练。</p>
+            <div class="weapp-badge">微信搜一搜：敏捷训练计时器</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>© 2026 Agility Timer · MIT License</span>
+      <div class="footer-links">
+        <a href="https://github.com/ph4ble/agility-timer" target="_blank" rel="noopener">GitHub</a>
+        <a href="/api/stats" target="_blank" rel="noopener">API 用量统计</a>
+        <a href="/api/health" target="_blank" rel="noopener">服务状态</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

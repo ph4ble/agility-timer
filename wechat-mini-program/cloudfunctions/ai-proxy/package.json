@@ -1,0 +1,7 @@
+{
+  "name": "ai-proxy",
+  "version": "1.0.0",
+  "description": "CloudBase proxy forwarding Agility Timer AI requests to agility.ph4ble.top",
+  "main": "index.js",
+  "dependencies": {}
+}

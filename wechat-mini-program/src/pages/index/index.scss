@@ -27,6 +27,339 @@
   padding: 8px 12px 12px;
 }
 
+/* AI Coach Card */
+.section--ai {
+  background: linear-gradient(145deg, rgba(0, 229, 255, 0.08), rgba(233, 30, 99, 0.1));
+  border-color: rgba(0, 229, 255, 0.3);
+}
+
+.ai-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+}
+
+.ai-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ai-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-badge {
+  font-size: 11px;
+  font-weight: 800;
+  color: #0B2230;
+  background: var(--color-cyan);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.ai-body {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ai-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.ai-input {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.ai-input-placeholder {
+  color: var(--color-text-hint);
+}
+
+.ai-generate-btn {
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--color-cyan), #2979FF);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-generate-btn--loading {
+  opacity: 0.7;
+}
+
+.ai-generate-btn-text {
+  font-size: 14px;
+  font-weight: 700;
+  color: #081A2B;
+}
+
+.ai-result-card {
+  margin-top: 4px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(18, 22, 42, 0.75);
+  border: 1px solid rgba(0, 229, 255, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ai-result-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.ai-result-source {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-cyan);
+  background: rgba(0, 229, 255, 0.14);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.ai-result-summary {
+  font-size: 12px;
+  color: var(--color-text-dim);
+  line-height: 1.5;
+}
+
+.ai-result-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-metric-chip {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text);
+  background: rgba(255, 255, 255, 0.08);
+  padding: 3px 9px;
+  border-radius: 8px;
+}
+
+.ai-tips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ai-tip-item {
+  font-size: 12px;
+  color: var(--color-text-dim);
+  line-height: 1.45;
+}
+
+.ai-result-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.ai-action-btn {
+  flex: 1;
+  height: 40px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-action-btn--ghost {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--color-border);
+}
+
+.ai-action-btn--primary {
+  background: linear-gradient(135deg, var(--color-accent), var(--color-orange));
+}
+
+.ai-action-text {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.section--presets {
+  padding-bottom: 12px;
+}
+
+.presets-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.sport-presets-scroll {
+  width: 100%;
+  white-space: nowrap;
+}
+
+.sport-presets-row {
+  display: flex;
+  gap: 8px;
+}
+
+.sport-preset-card {
+  flex-shrink: 0;
+  min-width: 108px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  box-sizing: border-box;
+  transition: background 0.12s ease, transform 0.12s ease, border-color 0.12s ease;
+}
+
+.sport-preset-card:active {
+  transform: scale(0.96);
+}
+
+.sport-preset-card--active {
+  background: rgba(233, 30, 99, 0.22);
+  border-color: var(--color-accent);
+  box-shadow: 0 3px 10px rgba(233, 30, 99, 0.22);
+}
+
+.sport-preset-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text);
+  line-height: 1.2;
+}
+
+.sport-preset-sub {
+  font-size: 11px;
+  color: var(--color-text-dim);
+  line-height: 1.2;
+}
+
+/* Audio preview pills */
+.preview-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.preview-label {
+  font-size: 12px;
+  color: var(--color-text-dim);
+}
+
+.preview-pill {
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(0, 229, 255, 0.1);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+
+.preview-pill:active {
+  background: rgba(0, 229, 255, 0.28);
+  transform: scale(0.95);
+}
+
+.preview-pill-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-cyan);
+}
+
+/* Training history list */
+.history-list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.history-item-left,
+.history-item-right {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.history-item-right {
+  align-items: flex-end;
+}
+
+.history-item-mode {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.history-item-time {
+  font-size: 11px;
+  color: var(--color-text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-item-stat {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-cyan);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-item-meta {
+  font-size: 11px;
+  color: var(--color-text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
 .section-title {
   font-size: 15px;
   font-weight: 700;

@@ -55,3 +55,7 @@ app.*.map.json
 
 # Local properties
 /android/local.properties
+
+# Server secrets & runtime data
+server/.env
+server/data/

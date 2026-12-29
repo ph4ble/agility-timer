@@ -48,6 +48,7 @@ export class TrainingEngine {
 
   private signalCount = 0;
   private beatsSinceLastSignal = 0;
+  private beatCount = 0;
   private elapsedSeconds = 0;
   private totalElapsedSeconds = 0;
   private bpmSum = 0;
@@ -60,6 +61,7 @@ export class TrainingEngine {
   private phaseBeforePause: TrainingPhase | null = null;
   private countdown10Fired = false;
   private countdown5Fired = false;
+  private runId = 0;
 
   private durationTimer: ReturnType<typeof setInterval> | null = null;
   private bpmTimer: ReturnType<typeof setInterval> | null = null;
@@ -93,13 +95,33 @@ export class TrainingEngine {
     return this.elapsedSeconds;
   }
 
+  getTotalElapsedSeconds(): number {
+    return this.totalElapsedSeconds;
+  }
+
   getSignalCount(): number {
     return this.signalCount;
   }
 
+  /** Adjust BPM live during an active or paused session. */
+  adjustBpm(delta: number): void {
+    if (this.phase === TrainingPhase.finished || this.phase === TrainingPhase.idle) return;
+    const nextBase = Math.max(40, Math.min(500, this.baseBpm + delta));
+    const nextCurrent = Math.max(40, Math.min(500, this.currentBpm + delta));
+    this.baseBpm = nextBase;
+    this.currentBpm = nextCurrent;
+    this.metronome.configure(this.beatIntervalMs(), this.config.beatsPerBar);
+    this.emitState();
+  }
+
   async start(): Promise<void> {
+    const currentRunId = ++this.runId;
+    this.clearTimers();
+    this.metronome.stop();
+
     this.signalCount = 0;
     this.beatsSinceLastSignal = 0;
+    this.beatCount = 0;
     this.elapsedSeconds = 0;
     this.totalElapsedSeconds = 0;
     this.bpmSum = 0;
@@ -118,8 +140,9 @@ export class TrainingEngine {
     this.phase = TrainingPhase.countIn;
     this.emitState();
 
-    // 3-2-1-开始 count-in
+    // 3-2-1-开始 count-in (abortable if stop()/dispose() is called)
     for (let i = 3; i >= 0; i--) {
+      if (this.runId !== currentRunId) return;
       const event: BeatEvent = {
         beatNumber: i === 0 ? 0 : i,
         isFirstBeat: i === 0,
@@ -129,6 +152,8 @@ export class TrainingEngine {
       this.handler.tick?.();
       await this.delay(intervalMs);
     }
+
+    if (this.runId !== currentRunId) return;
 
     this.phase = TrainingPhase.running;
     this.emitState();
@@ -155,6 +180,7 @@ export class TrainingEngine {
     if (this.config.mode === TrainingMode.interval &&
         (prevPhase === TrainingPhase.running || prevPhase === TrainingPhase.rest)) {
       this.phase = prevPhase;
+      this.metronome.configure(this.beatIntervalMs(), this.config.beatsPerBar);
       this.metronome.start();
       this.startRandomBpmVariation();
       this.emitState();
@@ -167,6 +193,7 @@ export class TrainingEngine {
     }
 
     this.phase = TrainingPhase.running;
+    this.metronome.configure(this.beatIntervalMs(), this.config.beatsPerBar);
     this.metronome.start();
     this.startDurationTracking();
     this.startRandomBpmVariation();
@@ -174,16 +201,20 @@ export class TrainingEngine {
   }
 
   stop(): void {
-    this.phase = TrainingPhase.finished;
-    this.emitState();
+    this.runId++;
     this.metronome.stop();
     this.metronome.removeListener(this.boundOnBeat);
     this.clearTimers();
+    this.phase = TrainingPhase.finished;
+    this.emitState();
   }
 
   dispose(): void {
-    this.stop();
+    this.runId++;
+    this.handler = {};
+    this.metronome.stop();
     this.metronome.removeListener(this.boundOnBeat);
+    this.clearTimers();
   }
 
   private clearTimers(): void {
@@ -213,6 +244,7 @@ export class TrainingEngine {
   }
 
   private onBeat(beat: BeatEvent): void {
+    this.beatCount++;
     this.beatsSinceLastSignal++;
     this.handler.beat?.(beat);
     this.handler.tick?.();
@@ -263,15 +295,20 @@ export class TrainingEngine {
 
   private startRandomBpmVariation(): void {
     if (!this.config.enableRandomBpm) return;
+    if (this.bpmTimer !== null) {
+      clearInterval(this.bpmTimer);
+      this.bpmTimer = null;
+    }
+    const interval = Math.max(1500, Math.round(this.beatIntervalMs() * this.config.beatsPerBar * 2));
     this.bpmTimer = setInterval(() => {
       if (this.phase !== TrainingPhase.running) return;
-      const range = Math.round(this.config.bpm * this.config.randomBpmPercent / 100);
-      const minBpm = Math.max(40, this.config.bpm - range);
-      const maxBpm = Math.min(500, this.config.bpm + range);
-      this.currentBpm = minBpm + Math.floor(Math.random() * Math.max(maxBpm - minBpm, 1));
+      const range = Math.round(this.baseBpm * this.config.randomBpmPercent / 100);
+      const minBpm = Math.max(40, this.baseBpm - range);
+      const maxBpm = Math.min(500, this.baseBpm + range);
+      this.currentBpm = minBpm + Math.floor(Math.random() * (maxBpm - minBpm + 1));
       this.metronome.configure(this.beatIntervalMs(), this.config.beatsPerBar);
       this.emitState();
-    }, this.beatIntervalMs() * this.config.beatsPerBar * 2);
+    }, interval);
   }
 
   private startDurationTracking(): void {
@@ -299,7 +336,7 @@ export class TrainingEngine {
         this.emitState();
       }, 1000);
       this.progressiveTimer = setInterval(() => {
-        if (this.phase === TrainingPhase.running && this.currentBpm < 500) {
+        if (this.phase === TrainingPhase.running && this.baseBpm < 500) {
           this.baseBpm = Math.min(500, this.baseBpm + 5);
           this.currentBpm = this.baseBpm;
           this.metronome.configure(this.beatIntervalMs(), this.config.beatsPerBar);
@@ -327,12 +364,12 @@ export class TrainingEngine {
       clearInterval(this.durationTimer);
       this.durationTimer = null;
     }
-    this.phase = TrainingPhase.running;
-    this.emitState();
     this.elapsedSeconds = 0;
     this.beatsSinceLastSignal = 0;
     this.countdown10Fired = false;
     this.countdown5Fired = false;
+    this.phase = TrainingPhase.running;
+    this.emitState();
     this.runIntervalWorkTimer();
   }
 
@@ -357,12 +394,12 @@ export class TrainingEngine {
       clearInterval(this.durationTimer);
       this.durationTimer = null;
     }
-    this.phase = TrainingPhase.rest;
-    this.emitState();
     this.elapsedSeconds = 0;
     this.beatsSinceLastSignal = 0;
     this.countdown10Fired = false;
     this.countdown5Fired = false;
+    this.phase = TrainingPhase.rest;
+    this.emitState();
     this.runRestTimer();
   }
 
@@ -386,7 +423,7 @@ export class TrainingEngine {
       phase: this.phase,
       elapsedSeconds: this.elapsedSeconds,
       totalSeconds: totalSecs,
-      beatCount: 0,
+      beatCount: this.beatCount,
       signalCount: this.signalCount,
       currentBpm: this.currentBpm,
       roundNumber: this.roundNumber,

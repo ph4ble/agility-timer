@@ -1,5 +1,6 @@
 {
   "miniprogramRoot": "dist/",
+  "cloudfunctionRoot": "cloudfunctions/",
   "projectname": "wechat-agility-timer",
   "description": "敏捷训练计时器",
   "appid": "wxa9e98ca5d2e9199d",

@@ -12,6 +12,8 @@ import {
   TrainingPhase,
   DEFAULT_CONFIG,
 } from '../../models/config';
+import { saveTrainingRecord } from '../../models/history';
+import { requestAiReview, AiReviewResult } from '../../services/aiService';
 import './index.scss';
 
 function formatTime(totalSeconds: number): string {
@@ -34,6 +36,19 @@ function getDisplaySeconds(state: TrainingState, config: TrainingConfig, phase: 
     }
   }
   return state.elapsedSeconds;
+}
+
+function getProgressPercent(state: TrainingState, config: TrainingConfig, phase: TrainingPhase): number | null {
+  if (config.mode === TrainingMode.timed && state.totalSeconds > 0) {
+    return Math.max(0, Math.min(100, (state.elapsedSeconds / state.totalSeconds) * 100));
+  }
+  if (config.mode === TrainingMode.interval) {
+    const denom = phase === TrainingPhase.rest ? config.intervalRestSeconds : config.intervalWorkSeconds;
+    if (denom > 0) {
+      return Math.max(0, Math.min(100, (state.elapsedSeconds / denom) * 100));
+    }
+  }
+  return null;
 }
 
 function getTimerUnit(config: TrainingConfig, phase: TrainingPhase): string {
@@ -59,12 +74,17 @@ export default function TrainingPage() {
   const [signalEvent, setSignalEvent] = useState<SignalEvent | null>(null);
   const [beatEvent, setBeatEvent] = useState<BeatEvent | null>(null);
   const [isCountdown, setIsCountdown] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [aiReview, setAiReview] = useState<AiReviewResult | null>(null);
+  const [aiReviewLoading, setAiReviewLoading] = useState(false);
   const engineRef = useRef<TrainingEngine | null>(null);
   const cfgRef = useRef<TrainingConfig>(DEFAULT_CONFIG);
   // True only when training was paused automatically because the page went to background
   const pausedByHideRef = useRef(false);
   // Remembers whether we paused during work or rest so the countdown stays correct while paused
   const lastActivePhaseRef = useRef<TrainingPhase>(TrainingPhase.running);
+  const savedRecordRef = useRef(false);
+  const reviewRequestedRef = useRef(false);
   const signalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const countdownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -78,8 +98,10 @@ export default function TrainingPage() {
     }
     cfgRef.current = cfg;
     setConfig(cfg);
+    savedRecordRef.current = false;
 
     audioManager.init();
+    audioManager.setMuted(false);
     const engine = new TrainingEngine(cfg);
     engineRef.current = engine;
 
@@ -93,6 +115,7 @@ export default function TrainingPage() {
       signal: (e) => {
         if (signalTimerRef.current) clearTimeout(signalTimerRef.current);
         setSignalEvent({ ...e });
+        safeVibrate('medium');
         signalTimerRef.current = setTimeout(() => setSignalEvent(null), 1200);
       },
       beat: (e) => {
@@ -104,11 +127,15 @@ export default function TrainingPage() {
         }
       },
       tick: () => {},
-      countdown: () => {
+      countdown: (e) => {
         if (countdownTimerRef.current) clearTimeout(countdownTimerRef.current);
         setIsCountdown(true);
-        audioManager.playCountdownWarning(cfgRef.current.signalVolume);
-        countdownTimerRef.current = setTimeout(() => setIsCountdown(false), 2000);
+        if (e.remainingSeconds <= 5) {
+          audioManager.playCountdownFinal(cfgRef.current.signalVolume);
+        } else {
+          audioManager.playCountdownWarning(cfgRef.current.signalVolume);
+        }
+        countdownTimerRef.current = setTimeout(() => setIsCountdown(false), 2500);
       },
       endBell: () => {
         audioManager.playEndBell(cfgRef.current.regularVolume);
@@ -139,6 +166,45 @@ export default function TrainingPage() {
       engine.pause();
     }
   });
+
+  // Save training record & request AI review once when session finishes with >= 5s of actual training
+  useEffect(() => {
+    if (
+      state?.phase === TrainingPhase.finished &&
+      state.totalElapsedSeconds >= 5 &&
+      !savedRecordRef.current
+    ) {
+      savedRecordRef.current = true;
+      saveTrainingRecord({
+        mode: cfgRef.current.mode,
+        durationSeconds: state.totalElapsedSeconds,
+        signalCount: state.signalCount,
+        avgBpm: state.avgBpm,
+        directionCount: cfgRef.current.directionCount,
+      });
+    }
+    if (
+      state?.phase === TrainingPhase.finished &&
+      state.totalElapsedSeconds >= 5 &&
+      !reviewRequestedRef.current
+    ) {
+      reviewRequestedRef.current = true;
+      setAiReviewLoading(true);
+      requestAiReview(
+        {
+          mode: cfgRef.current.mode,
+          durationSeconds: state.totalElapsedSeconds,
+          signalCount: state.signalCount,
+          avgBpm: state.avgBpm,
+          directionCount: cfgRef.current.directionCount,
+          enableRandomBpm: cfgRef.current.enableRandomBpm,
+        },
+        cfgRef.current,
+      )
+        .then(res => setAiReview(res))
+        .finally(() => setAiReviewLoading(false));
+    }
+  }, [state]);
 
   // Guard against accidental back / swipe exit while a session is in progress
   const phase = state?.phase;
@@ -224,6 +290,18 @@ export default function TrainingPage() {
     }
   }, []);
 
+  const handleAdjustBpm = useCallback((delta: number) => {
+    engineRef.current?.adjustBpm(delta);
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    setMuted(prev => {
+      const next = !prev;
+      audioManager.setMuted(next);
+      return next;
+    });
+  }, []);
+
   const disableExitAlert = useCallback(() => {
     const api = Taro as any;
     if (typeof api.disableAlertBeforeUnload === 'function') {
@@ -231,38 +309,41 @@ export default function TrainingPage() {
     }
   }, []);
 
-  const confirmExit = useCallback((afterExit: () => void) => {
+  const handleStop = useCallback(() => {
     const engine = engineRef.current;
     if (!engine || engine.currentPhase === TrainingPhase.finished) {
-      afterExit();
+      Taro.navigateBack();
       return;
     }
+    const hasTrained = engine.getTotalElapsedSeconds() >= 1;
     Taro.showModal({
       title: '结束训练？',
-      content: '当前训练进度不会保存，确定要结束吗？',
-      confirmText: '结束',
+      content: hasTrained ? '结束本次训练并查看训练统计。' : '训练尚未开始，确定返回首页吗？',
+      confirmText: hasTrained ? '结束并结算' : '返回',
       confirmColor: '#E91E63',
       cancelText: '继续训练',
       success: (res) => {
         if (res.confirm) {
           disableExitAlert();
           engine.stop();
-          afterExit();
+          if (!hasTrained) {
+            Taro.navigateBack();
+          }
         }
       },
     });
   }, [disableExitAlert]);
 
-  const handleStop = useCallback(() => {
-    confirmExit(() => Taro.navigateBack());
-  }, [confirmExit]);
-
-  const handleRestart = useCallback(() => {
+  const handleRestartWithConfig = useCallback((nextCfg: TrainingConfig) => {
     disableExitAlert();
     engineRef.current?.stop();
-    const encoded = encodeURIComponent(JSON.stringify(cfgRef.current));
+    const encoded = encodeURIComponent(JSON.stringify(nextCfg));
     Taro.redirectTo({ url: `/pages/training/index?config=${encoded}` });
   }, [disableExitAlert]);
+
+  const handleRestart = useCallback(() => {
+    handleRestartWithConfig(cfgRef.current);
+  }, [handleRestartWithConfig]);
 
   const handleBackHome = useCallback(() => {
     disableExitAlert();
@@ -294,6 +375,7 @@ export default function TrainingPage() {
 
   const timerPhase = state.phase === TrainingPhase.paused ? lastActivePhaseRef.current : state.phase;
   const displaySeconds = getDisplaySeconds(state, config, timerPhase);
+  const progressPercent = getProgressPercent(state, config, timerPhase);
   const phaseLabel = getPhaseLabel();
   const isFinished = state.phase === TrainingPhase.finished;
   const isPaused = state.phase === TrainingPhase.paused;
@@ -305,6 +387,16 @@ export default function TrainingPage() {
     <View className={`training-page ${isRest ? 'training-page--rest' : ''}`}>
       {!isFinished && (
         <>
+          {/* Progress bar for timed / interval modes */}
+          {progressPercent !== null && !isCountIn && (
+            <View className='progress-track'>
+              <View
+                className={`progress-fill ${isRest ? 'progress-fill--rest' : ''}`}
+                style={{ width: `${progressPercent}%` }}
+              />
+            </View>
+          )}
+
           {/* Timer */}
           <View className={`timer-section ${isCountdown ? 'timer-section--countdown' : ''}`}>
             <Text className={`phase-label ${isRest ? 'phase-label--rest' : ''}`}>{phaseLabel}</Text>
@@ -348,10 +440,28 @@ export default function TrainingPage() {
             <Text className='rest-hint'>放松呼吸，下一轮马上开始</Text>
           )}
 
+          {/* Live BPM & mute quick bar */}
+          {!isCountIn && (
+            <View className='quick-bar'>
+              <View className='quick-pill' onClick={() => handleAdjustBpm(-5)}>
+                <Text className='quick-pill-text'>−5 BPM</Text>
+              </View>
+              <View
+                className={`quick-pill ${muted ? 'quick-pill--muted' : ''}`}
+                onClick={handleToggleMute}
+              >
+                <Text className='quick-pill-text'>{muted ? '已静音' : '声音开'}</Text>
+              </View>
+              <View className='quick-pill' onClick={() => handleAdjustBpm(5)}>
+                <Text className='quick-pill-text'>+5 BPM</Text>
+              </View>
+            </View>
+          )}
+
           {/* Controls */}
           <View className='training-controls'>
             <View className='control-btn control-btn--stop' onClick={handleStop}>
-              <Text className='control-btn-text'>停止</Text>
+              <Text className='control-btn-text'>结束</Text>
             </View>
             <View
               className={`control-btn ${isPaused ? 'control-btn--resume' : 'control-btn--pause'}`}
@@ -386,7 +496,35 @@ export default function TrainingPage() {
           </View>
 
           {config.mode === TrainingMode.interval && (
-            <Text className='finished-extra'>完成 {state.totalRounds} 轮训练 / 休息循环</Text>
+            <Text className='finished-extra'>完成 {state.roundNumber}/{state.totalRounds} 轮间歇训练</Text>
+          )}
+
+          {/* AI Post-Training Review */}
+          {(aiReviewLoading || aiReview) && (
+            <View className='ai-review-card'>
+              <View className='ai-review-head'>
+                <Text className='ai-review-title'>AI 训练复盘</Text>
+                <Text className='ai-review-badge'>
+                  {aiReviewLoading ? '分析中…' : aiReview?.rating || '复盘完成'}
+                </Text>
+              </View>
+              {aiReviewLoading ? (
+                <Text className='ai-review-body'>正在结合本次节奏与变向密度生成建议…</Text>
+              ) : aiReview && (
+                <>
+                  <Text className='ai-review-body'>{aiReview.summary}</Text>
+                  <Text className='ai-review-suggestion'>下轮建议：{aiReview.suggestion}</Text>
+                  <View
+                    className='ai-review-next-btn'
+                    onClick={() => handleRestartWithConfig(aiReview.nextConfig)}
+                  >
+                    <Text className='ai-review-next-text'>
+                      按 AI 建议再练一次（{aiReview.nextConfig.bpm} BPM）
+                    </Text>
+                  </View>
+                </>
+              )}
+            </View>
           )}
 
           <View className='finished-actions'>

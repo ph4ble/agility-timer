@@ -4,7 +4,7 @@ import * as Tone from './toneGenerator';
 
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   const len = bytes.length;
   let result = '';
   for (let i = 0; i < len; i += 3) {
@@ -24,15 +24,19 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 }
 
 class AudioManager {
-  private pool: Taro.InnerAudioContext[] = [];
+  // Dedicated tick pool so high-BPM ticks never interrupt direction signals or end bells
+  private tickPool: Taro.InnerAudioContext[] = [];
+  private fxPlayer: Taro.InnerAudioContext | null = null;
   private poolIndex = 0;
   private tickDataUri = '';
   private signalUris: Record<string, string> = {};
   private countInUris: Record<number, string> = {};
   private countInStartUri = '';
   private countdownWarningUri = '';
+  private countdownFinalUri = '';
   private endBellUri = '';
   private initialized = false;
+  private muted = false;
 
   init(): void {
     if (this.initialized) return;
@@ -44,6 +48,7 @@ class AudioManager {
     this.countInUris[1] = arrayBufferToBase64(Tone.countIn1Wav());
     this.countInStartUri = arrayBufferToBase64(Tone.countInStartWav());
     this.countdownWarningUri = arrayBufferToBase64(Tone.countdownWarningWav());
+    this.countdownFinalUri = arrayBufferToBase64(Tone.countdownFinalWav());
     this.endBellUri = arrayBufferToBase64(Tone.endBellWav());
 
     const signalTypes = Object.values(DirectionSignalType);
@@ -51,73 +56,87 @@ class AudioManager {
       this.signalUris[type] = arrayBufferToBase64(Tone.signalWav(type as DirectionSignalType));
     }
 
-    // Pre-create audio context pool
-    for (let i = 0; i < 6; i++) {
+    // Pre-create dedicated tick pool (5 contexts) + 1 dedicated FX context
+    for (let i = 0; i < 5; i++) {
       const ctx = Taro.createInnerAudioContext();
-      this.pool.push(ctx);
+      this.tickPool.push(ctx);
     }
+    this.fxPlayer = Taro.createInnerAudioContext();
   }
 
-  private getNextPlayer(): Taro.InnerAudioContext {
-    this.poolIndex = (this.poolIndex + 1) % this.pool.length;
-    return this.pool[this.poolIndex];
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+
+  private getNextTickPlayer(): Taro.InnerAudioContext {
+    this.poolIndex = (this.poolIndex + 1) % this.tickPool.length;
+    return this.tickPool[this.poolIndex];
+  }
+
+  private playFx(uri: string, volume: number): void {
+    if (!this.initialized || !this.fxPlayer || !uri || this.muted || volume <= 0) return;
+    this.fxPlayer.stop();
+    this.fxPlayer.src = uri;
+    this.fxPlayer.volume = Math.max(0, Math.min(1, volume));
+    this.fxPlayer.play();
   }
 
   playTick(volume: number): void {
-    if (!this.initialized) return;
-    const player = this.getNextPlayer();
+    if (!this.initialized || this.tickPool.length === 0 || this.muted || volume <= 0) return;
+    const player = this.getNextTickPlayer();
     player.stop();
     player.src = this.tickDataUri;
-    player.volume = volume;
+    player.volume = Math.max(0, Math.min(1, volume));
     player.play();
   }
 
   playSignal(type: DirectionSignalType, volume: number): void {
-    if (!this.initialized) return;
-    const uri = this.signalUris[type];
-    if (!uri) return;
-    const player = this.pool[this.pool.length - 1];
-    player.stop();
-    player.src = uri;
-    player.volume = volume;
-    player.play();
+    this.playFx(this.signalUris[type], volume);
+  }
+
+  /** Audition a signal sound from the settings screen (auto-initializes if needed). */
+  previewSignal(type: DirectionSignalType, volume: number): void {
+    if (!this.initialized) {
+      this.init();
+    }
+    const prevMuted = this.muted;
+    this.muted = false;
+    this.playFx(this.signalUris[type], volume);
+    this.muted = prevMuted;
   }
 
   playCountInBeep(num: number, volume: number): void {
-    if (!this.initialized) return;
     const uri = num > 0 ? this.countInUris[num] : this.countInStartUri;
-    if (!uri) return;
-    const player = this.pool[this.pool.length - 1];
-    player.stop();
-    player.src = uri;
-    player.volume = volume;
-    player.play();
+    this.playFx(uri, volume);
   }
 
   playCountdownWarning(volume: number): void {
-    if (!this.initialized) return;
-    const player = this.pool[this.pool.length - 1];
-    player.stop();
-    player.src = this.countdownWarningUri;
-    player.volume = volume;
-    player.play();
+    this.playFx(this.countdownWarningUri, volume);
+  }
+
+  playCountdownFinal(volume: number): void {
+    this.playFx(this.countdownFinalUri, volume);
   }
 
   playEndBell(volume: number): void {
-    if (!this.initialized) return;
-    const player = this.pool[this.pool.length - 1];
-    player.stop();
-    player.src = this.endBellUri;
-    player.volume = volume;
-    player.play();
+    this.playFx(this.endBellUri, volume);
   }
 
   destroy(): void {
-    for (const p of this.pool) {
+    for (const p of this.tickPool) {
       p.destroy();
     }
-    this.pool = [];
+    this.tickPool = [];
+    if (this.fxPlayer) {
+      this.fxPlayer.destroy();
+      this.fxPlayer = null;
+    }
     this.initialized = false;
+    this.muted = false;
   }
 }
 
