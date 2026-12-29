@@ -293,7 +293,7 @@ export function createServer({ dataDir } = {}) {
 // Start server when run directly
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  const port = Number(process.env.SERVER_PORT || process.env.PORT || 3000);
+  const port = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
   const host = process.env.HOST || '0.0.0.0';
   const server = createServer();
   server.listen(port, host, () => {
