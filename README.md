@@ -1,5 +1,7 @@
 # 敏捷训练计时器 (Agility Timer)
 
+[![Powered by Leaflow](https://img.shields.io/badge/Powered%20by-Leaflow-blue)](https://leaflow.net)
+
 一款开源、专业级体育敏捷性训练计时器，结合高精度节拍器、随机变向信号系统与 AI 训练教练，帮助运动员全面提升反应速度、脚步移动和方向转换能力。
 
 - **官网与在线 AI 演示**：[agility.ph4ble.top](https://agility.ph4ble.top)
